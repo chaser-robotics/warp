@@ -6,6 +6,7 @@ import importlib.util
 import os
 import pathlib
 import shutil
+import subprocess
 import sys
 from typing import ClassVar, NamedTuple
 
@@ -99,13 +100,45 @@ def detect_warp_libraries():
                     if file.parent.name == platform_name:
                         detected_libraries.add(Library(file.name, "bin/" + platform_name + "/", p))
 
-    if len(detected_libraries) == 0:
-        raise Exception("No libraries found in warp/bin. Please run build_lib.py first.")
-
     return detected_libraries
 
 
+# What a wheel built from a source tree holding no native libraries (pip or uv building this repository from git)
+# builds them for, by platform: on Linux, the CUDA Toolkit they are built against, assembled from NVIDIA's
+# redistributable archives as tools/ci/cuda_toolkit_lock.json names them: 13.4.2 on x86-64, the toolkit of the wheels on
+# PyPI, and 12.9.2's linux-aarch64 archives on AArch64, the toolkit the CUDA 12 driver of Jetson's JetPack 6 loads; on
+# macOS, the CPU alone.
+SOURCE_BUILD_CUDA_TOOLKITS = {
+    ("linux", "x86_64"): ("13.4.2", "linux-x86_64"),
+    ("linux", "aarch64"): ("12.9.2", "linux-aarch64"),
+    ("macos", "aarch64"): None,
+}
+
+
+def build_native_libraries():
+    """Build warp/bin's libraries for this machine with build_lib.py, as ``SOURCE_BUILD_CUDA_TOOLKITS`` says, a CUDA
+    Toolkit assembled under _build/."""
+    platform_key = (machine_os(), machine_architecture())
+    if platform_key not in SOURCE_BUILD_CUDA_TOOLKITS:
+        raise Exception("No libraries found in warp/bin. Please run build_lib.py first.")
+    toolkit = SOURCE_BUILD_CUDA_TOOLKITS[platform_key]
+    if toolkit is None:
+        subprocess.run([sys.executable, "build_lib.py"], check=True)
+        return
+    version, cuda_platform = toolkit
+    cuda_path = pathlib.Path("_build", "cuda", f"{version}-{cuda_platform}")
+    subprocess.run(
+        [sys.executable, "tools/ci/cuda_toolkit.py", "install", "--version", version, "--platform", cuda_platform,
+         "--cuda-path", str(cuda_path)],
+        check=True,
+    )
+    subprocess.run([sys.executable, "build_lib.py", f"--cuda-path={cuda_path}"], check=True)
+
+
 detected_libraries = detect_warp_libraries()
+if args.command == "bdist_wheel" and not detected_libraries:
+    build_native_libraries()
+    detected_libraries = detect_warp_libraries()
 detected_platforms = {lib.platform for lib in detected_libraries}
 
 wheel_platform = None  # The one platform for which we're building a wheel

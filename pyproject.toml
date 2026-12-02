@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 [build-system]
-requires = ["setuptools>=75.3.2", "build", "wheel"]
+requires = ["setuptools>=75.3.2", "build", "wheel", "numpy"]
 build-backend = "setuptools.build_meta"
 
 [project]

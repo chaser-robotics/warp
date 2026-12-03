@@ -250,6 +250,13 @@ int wp_cuda_get_context_restore_policy() { return int(ContextGuard::always_resto
 
 int cuda_init()
 {
+    // A process given no device (CUDA_VISIBLE_DEVICES set and empty) does not load the driver: loading it opens the
+    // driver's control device, which waits uninterruptibly while any process on the machine holds the driver's lock
+    // (a device being reset), and such a process would find no device anyway.
+    const char* visible_devices = std::getenv("CUDA_VISIBLE_DEVICES");
+    if (visible_devices != NULL && visible_devices[0] == '\0')
+        return -1;
+
     if (!init_cuda_driver())
         return -1;
 
